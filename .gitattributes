@@ -1,0 +1,3 @@
+# Keep text files LF in both the repository and working tree on every platform.
+# Explicit eol overrides each developer's core.autocrlf setting.
+* text=auto eol=lf

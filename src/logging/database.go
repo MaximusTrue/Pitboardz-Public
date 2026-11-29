@@ -11,12 +11,12 @@ import (
 )
 
 const (
-	pitboardzzDirectoryName = "PitBoardzz"
-	dataDirectoryName       = "data"
-	databaseFileName        = "pitboardz.db"
+	pitboardzDirectoryName = "PitBoardz"
+	dataDirectoryName      = "data"
+	databaseFileName       = "pitboardz.db"
 )
 
-// Store owns PitBoardzz's local logging database connection.
+// Store owns PitBoardz's local logging database connection.
 type Store struct {
 	database     *sql.DB
 	databasePath string
@@ -28,7 +28,7 @@ func Open(savePath string) (*Store, error) {
 		return nil, errors.New("save path is empty")
 	}
 
-	dataPath := filepath.Join(savePath, pitboardzzDirectoryName, dataDirectoryName)
+	dataPath := filepath.Join(savePath, pitboardzDirectoryName, dataDirectoryName)
 	if err := os.MkdirAll(dataPath, 0o755); err != nil {
 		return nil, fmt.Errorf("create logging data directory: %w", err)
 	}

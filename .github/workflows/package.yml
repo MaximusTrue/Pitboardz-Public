@@ -1,0 +1,196 @@
+name: Package
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build Windows package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.20"
+
+      - name: Install MinGW toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends mingw-w64
+
+      - name: Build package
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Release tag must use the vX.Y.Z format: ${GITHUB_REF_NAME}" >&2
+              exit 1
+            fi
+
+            if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+              echo "Release tag must point to a commit on main: ${GITHUB_REF_NAME}" >&2
+              exit 1
+            fi
+
+            product_version="$(tr -d '\r\n' < VERSION)"
+            if [[ "${GITHUB_REF_NAME}" != "v${product_version}" ]]; then
+              echo "Release tag ${GITHUB_REF_NAME} does not match VERSION (${product_version})" >&2
+              exit 1
+            fi
+
+            make package:production
+          else
+            make package
+          fi
+
+      - name: Verify package outputs
+        run: |
+          test -s output/pitboardz.exe
+          test -s output/pitboardz.dlo
+          test -s cmd/pitboardz-installer/payload/overlay.zip
+
+      - name: Check overlay and window positioning
+        working-directory: apps/pitboardz-overlay
+        run: |
+          bun run check
+          bun run test
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pitboardz-package
+          path: |
+            output/pitboardz.exe
+            output/pitboardz.dlo
+          if-no-files-found: error
+
+  verify-windows-installer:
+    name: Verify Windows installation and replacement
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pitboardz-package
+          path: release-assets
+
+      - name: Install twice into an isolated game folder
+        shell: pwsh
+        run: |
+          $installation = Join-Path $env:RUNNER_TEMP "PitBoardz installer verification"
+          New-Item -ItemType Directory -Path $installation -Force | Out-Null
+          & .\release-assets\pitboardz.exe -dir $installation -dry-run
+          if ($LASTEXITCODE -ne 0) { throw "Installer dry run failed" }
+          if (Test-Path (Join-Path $installation "plugins")) { throw "Dry run wrote files" }
+          $overlayRoot = Join-Path $installation "plugins\pitboardz_data\overlay"
+          for ($attempt = 0; $attempt -lt 2; $attempt++) {
+            & .\release-assets\pitboardz.exe -dir $installation
+            if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
+            $manifest = Get-Content (Join-Path $overlayRoot "current.json") | ConvertFrom-Json
+            $overlayDirectory = Join-Path $overlayRoot $manifest.directory
+            foreach ($relative in @("Pitboardz.exe", "resources\app.asar")) {
+              if (!(Test-Path (Join-Path $overlayDirectory $relative))) { throw "Missing overlay file: $relative" }
+            }
+            if (!(Test-Path (Join-Path $installation "plugins\pitboardz.dlo"))) { throw "Missing plugin" }
+          }
+          $releases = @(Get-ChildItem $overlayRoot -Directory -Filter "release-*")
+          if ($releases.Count -ne 1) { throw "Old overlay release was not cleaned up" }
+          if (Get-Process -Name "Pitboardz" -ErrorAction SilentlyContinue) { throw "Installer launched the overlay" }
+          Remove-Item $installation -Recurse -Force
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [package, verify-windows-installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pitboardz-package
+          path: release-assets
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            release-assets/pitboardz.exe \
+            release-assets/pitboardz.dlo \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --generate-notes \
+            --title "PitBoardz ${GITHUB_REF_NAME#v}"
+
+  cleanup-packages:
+    name: Keep the two newest package artifacts
+    needs: [package, verify-windows-installer, release]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+
+    steps:
+      - name: Delete older package artifacts
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { ...context.repo, name: 'pitboardz-package', per_page: 100 }
+            );
+            const packages = artifacts
+              .filter(artifact => artifact.name === 'pitboardz-package' && !artifact.expired)
+              .sort((first, second) =>
+                Date.parse(second.created_at) - Date.parse(first.created_at) || second.id - first.id
+              );
+
+            for (const artifact of packages.slice(2)) {
+              // Another run may still need its package for verification or publishing.
+              if (artifact.workflow_run.id === context.runId) {
+                core.info(`Keeping package ${artifact.id} from the current run.`);
+                continue;
+              }
+              try {
+                const { data: run } = await github.rest.actions.getWorkflowRun({
+                  ...context.repo,
+                  run_id: artifact.workflow_run.id
+                });
+                if (run.status !== 'completed') {
+                  core.info(`Keeping package ${artifact.id} while run ${run.id} is active.`);
+                  continue;
+                }
+                await github.rest.actions.deleteArtifact({
+                  ...context.repo,
+                  artifact_id: artifact.id
+                });
+                core.info(`Deleted package ${artifact.id} from ${artifact.created_at}.`);
+              } catch (error) {
+                // Concurrent cleanup or automatic expiry may have already removed it.
+                if (error.status !== 404) throw error;
+                core.info(`Package ${artifact.id} or its run was already removed.`);
+              }
+            }

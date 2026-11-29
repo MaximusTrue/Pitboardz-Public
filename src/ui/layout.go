@@ -14,8 +14,8 @@ var (
 )
 
 const (
-	iniReloadInterval = 2 * time.Second
-	defaultIniContent = `# Pitboardz Configuration
+	iniReloadInterval     = 2 * time.Second
+	baseDefaultIniContent = `# PitBoardz Configuration
 #
 # UI EDIT MODE:
 #   Press Tab to toggle edit mode while in-game
@@ -48,26 +48,8 @@ topLeftX = 0.75 # default: 0.75
 topLeftY = 0.02 # default: 0.02
 size = 1.0 # size multiplier for entire fuel info (1.0 = default size)
 enabled = true # show/hide fuel info display
-
-[Suspension]
-topLeftX = 0.75 # default: 0.75
-topLeftY = 0.09 # default: 0.09
-size = 1.0 # size multiplier for entire suspension panel (1.0 = default size)
-enabled = true # show/hide suspension panel
-
-[Debug Panel]
-topLeftX = 0.30 # default: 0.30
-topLeftY = 0.01 # default: 0.01
-size = 1.0 # size multiplier for entire debug panel (1.0 = default size)
-enabled = false # show/hide debug panel (shows all plugin state variables with sources)
-
-[Debug Console]
-topLeftX = 0.02 # default: 0.02
-topLeftY = 0.02 # default: 0.02
-size = 1.0 # size multiplier for debug console text (1.0 = default size)
-enabled = false # show/hide the transparent on-screen log console
-
 `
+	defaultIniContent = baseDefaultIniContent + developmentDefaultIniContent
 )
 
 func initLayoutConfig() {
@@ -175,59 +157,7 @@ func ensureIniKeysExist() {
 		modified = true
 	}
 
-	suspensionSection := cfg.Section("Suspension")
-	if !suspensionSection.HasKey("topLeftX") {
-		suspensionSection.Key("topLeftX").SetValue("0.75")
-		modified = true
-	}
-	if !suspensionSection.HasKey("topLeftY") {
-		suspensionSection.Key("topLeftY").SetValue("0.09")
-		modified = true
-	}
-	if !suspensionSection.HasKey("size") {
-		suspensionSection.Key("size").SetValue("1.0")
-		modified = true
-	}
-	if !suspensionSection.HasKey("enabled") {
-		suspensionSection.Key("enabled").SetValue("true")
-		modified = true
-	}
-
-	debugPanelSection := cfg.Section("Debug Panel")
-	if !debugPanelSection.HasKey("topLeftX") {
-		debugPanelSection.Key("topLeftX").SetValue("0.30")
-		modified = true
-	}
-	if !debugPanelSection.HasKey("topLeftY") {
-		debugPanelSection.Key("topLeftY").SetValue("0.01")
-		modified = true
-	}
-	if !debugPanelSection.HasKey("size") {
-		debugPanelSection.Key("size").SetValue("1.0")
-		modified = true
-	}
-	if !debugPanelSection.HasKey("enabled") {
-		debugPanelSection.Key("enabled").SetValue("false")
-		modified = true
-	}
-
-	debugConsoleSection := cfg.Section("Debug Console")
-	if !debugConsoleSection.HasKey("topLeftX") {
-		debugConsoleSection.Key("topLeftX").SetValue("0.02")
-		modified = true
-	}
-	if !debugConsoleSection.HasKey("topLeftY") {
-		debugConsoleSection.Key("topLeftY").SetValue("0.02")
-		modified = true
-	}
-	if !debugConsoleSection.HasKey("size") {
-		debugConsoleSection.Key("size").SetValue("1.0")
-		modified = true
-	}
-	if !debugConsoleSection.HasKey("enabled") {
-		debugConsoleSection.Key("enabled").SetValue("false")
-		modified = true
-	}
+	modified = ensureDevelopmentIniKeys(cfg) || modified
 
 	if modified {
 		err = configuration.Save(cfg)
@@ -274,14 +204,6 @@ func periodic() {
 	fuelRowSpacing = fuelBaseRowSpacing * fuelSize
 	showFuelInfo = cfg.Section("Fuel Info").Key("enabled").MustBool(true)
 
-	// Suspension
-	suspensionX = float32(cfg.Section("Suspension").Key("topLeftX").MustFloat64(float64(suspensionX)))
-	suspensionY = float32(cfg.Section("Suspension").Key("topLeftY").MustFloat64(float64(suspensionY)))
-	suspensionSize = float32(cfg.Section("Suspension").Key("size").MustFloat64(1.0))
-	suspensionTextSize = suspensionBaseTextSize * suspensionSize
-	suspensionRowSpacing = suspensionBaseRowSpacing * suspensionSize
-	showSuspension = cfg.Section("Suspension").Key("enabled").MustBool(true)
-
 	// Leaderboard
 	prevLeaderboardY := leaderboardY
 	prevLeaderboardHeight := leaderboardBackgroundBottom - prevLeaderboardY
@@ -318,15 +240,5 @@ func periodic() {
 	stopwatchRowSpacing = stopwatchBaseRowSpacing * stopwatchSize
 	showStopwatch = cfg.Section("Stopwatch").Key("enabled").MustBool(true)
 
-	// Debug Panel
-	debugPanelX = float32(cfg.Section("Debug Panel").Key("topLeftX").MustFloat64(float64(debugPanelX)))
-	debugPanelY = float32(cfg.Section("Debug Panel").Key("topLeftY").MustFloat64(float64(debugPanelY)))
-	debugPanelSize = float32(cfg.Section("Debug Panel").Key("size").MustFloat64(1.0))
-	showDebugPanel = cfg.Section("Debug Panel").Key("enabled").MustBool(false)
-
-	// Debug Console
-	debugConsoleX = float32(cfg.Section("Debug Console").Key("topLeftX").MustFloat64(float64(debugConsoleX)))
-	debugConsoleY = float32(cfg.Section("Debug Console").Key("topLeftY").MustFloat64(float64(debugConsoleY)))
-	debugConsoleSize = float32(cfg.Section("Debug Console").Key("size").MustFloat64(1.0))
-	showDebugConsole = cfg.Section("Debug Console").Key("enabled").MustBool(false)
+	loadDevelopmentLayout(cfg)
 }

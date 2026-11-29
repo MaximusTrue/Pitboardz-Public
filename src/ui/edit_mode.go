@@ -3,7 +3,7 @@ package ui
 import (
 	"fmt"
 
-	"github.com/MaximusTrue/PitBoardzz/src/input"
+	"github.com/MaximusTrue/PitBoardz/src/input"
 	"gopkg.in/ini.v1"
 )
 
@@ -51,10 +51,8 @@ func initUIElements() {
 		{ID: "stopwatch", Name: "Stopwatch", Enabled: &showStopwatch},
 		{ID: "speedometer", Name: "Speedometer", Enabled: &showSpeedometer},
 		{ID: "fuel", Name: "Fuel Info", Enabled: &showFuelInfo},
-		{ID: "suspension", Name: "Suspension", Enabled: &showSuspension},
-		{ID: "debug_panel", Name: "Debug Panel", Enabled: &showDebugPanel},
-		{ID: "debug_console", Name: "Debug Console", Enabled: &showDebugConsole},
 	}
+	uiElements = appendDevelopmentUIElements(uiElements)
 }
 
 // getPanelBounds returns the full panel bounds
@@ -173,43 +171,8 @@ func getElementBounds(id string) (x0, y0, x1, y1 float32, ok bool) {
 		w := textWidthMono("Fuel: 100.00 L", fuelTextSize)
 		h := fuelRowSpacing + fuelTextSize
 		return fuelX, fuelY, fuelX + w, fuelY + h, true
-	case "suspension":
-		if !showSuspension {
-			return 0, 0, 0, 0, false
-		}
-		w := suspensionBaseWidth * suspensionSize
-		h := suspensionBaseHeight * suspensionSize
-		return suspensionX, suspensionY, suspensionX + w, suspensionY + h, true
-	case "debug_panel":
-		if !showDebugPanel {
-			return 0, 0, 0, 0, false
-		}
-		textSize := float32(0.014) * debugPanelSize
-		rowSpacing := float32(0.016) * debugPanelSize
-		sectionSpacing := float32(0.006) * debugPanelSize
-		// 8 section headers + 27 value lines + 8 section gaps
-		numRows := 35
-		w := textWidthMono("EventType:2 [EvInit]  BikeSession:5 [RunInit]___", textSize)
-		h := float32(numRows)*rowSpacing + 8*sectionSpacing
-		return debugPanelX, debugPanelY, debugPanelX + w, debugPanelY + h, true
-	case "debug_console":
-		if !showDebugConsole {
-			return 0, 0, 0, 0, false
-		}
-		textSize := float32(0.012) * debugConsoleSize
-		rowSpacing := float32(0.014) * debugConsoleSize
-		lines := getVisibleDebugConsoleLines()
-		longestLine := "--- DEBUG CONSOLE ---"
-		for _, line := range lines {
-			if len(line) > len(longestLine) {
-				longestLine = line
-			}
-		}
-		width := textWidthMono(longestLine, textSize)
-		height := float32(len(lines)+1) * rowSpacing
-		return debugConsoleX, debugConsoleY, debugConsoleX + width, debugConsoleY + height, true
 	}
-	return 0, 0, 0, 0, false
+	return getDevelopmentElementBounds(id)
 }
 
 // getElementOrigin returns a pointer-pair to the X/Y origin of a UI element.
@@ -223,14 +186,8 @@ func getElementOrigin(id string) (px *float32, py *float32) {
 		return &speedometerX, &speedometerY
 	case "fuel":
 		return &fuelX, &fuelY
-	case "suspension":
-		return &suspensionX, &suspensionY
-	case "debug_panel":
-		return &debugPanelX, &debugPanelY
-	case "debug_console":
-		return &debugConsoleX, &debugConsoleY
 	}
-	return nil, nil
+	return getDevelopmentElementOrigin(id)
 }
 
 func toggleUIElementByIndex(i int) {
@@ -519,23 +476,7 @@ func saveIniFile() {
 	cfg.Section("Fuel Info").Key("size").SetValue(fmt.Sprintf("%.2f", fuelSize))
 	cfg.Section("Fuel Info").Key("enabled").SetValue(fmt.Sprintf("%t", showFuelInfo))
 
-	// Update Suspension section
-	cfg.Section("Suspension").Key("topLeftX").SetValue(fmt.Sprintf("%.3f", suspensionX))
-	cfg.Section("Suspension").Key("topLeftY").SetValue(fmt.Sprintf("%.3f", suspensionY))
-	cfg.Section("Suspension").Key("size").SetValue(fmt.Sprintf("%.2f", suspensionSize))
-	cfg.Section("Suspension").Key("enabled").SetValue(fmt.Sprintf("%t", showSuspension))
-
-	// Update Debug Panel section
-	cfg.Section("Debug Panel").Key("topLeftX").SetValue(fmt.Sprintf("%.3f", debugPanelX))
-	cfg.Section("Debug Panel").Key("topLeftY").SetValue(fmt.Sprintf("%.3f", debugPanelY))
-	cfg.Section("Debug Panel").Key("size").SetValue(fmt.Sprintf("%.2f", debugPanelSize))
-	cfg.Section("Debug Panel").Key("enabled").SetValue(fmt.Sprintf("%t", showDebugPanel))
-
-	// Update Debug Console section
-	cfg.Section("Debug Console").Key("topLeftX").SetValue(fmt.Sprintf("%.3f", debugConsoleX))
-	cfg.Section("Debug Console").Key("topLeftY").SetValue(fmt.Sprintf("%.3f", debugConsoleY))
-	cfg.Section("Debug Console").Key("size").SetValue(fmt.Sprintf("%.2f", debugConsoleSize))
-	cfg.Section("Debug Console").Key("enabled").SetValue(fmt.Sprintf("%t", showDebugConsole))
+	saveDevelopmentLayout(cfg)
 
 	// Save to file
 	err = configuration.Save(cfg)

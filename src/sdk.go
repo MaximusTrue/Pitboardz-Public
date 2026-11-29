@@ -1,6 +1,8 @@
 package main
 
 /*
+#cgo windows LDFLAGS: -lopengl32 -lgdi32 -lcomctl32
+#include "overlay_native.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -203,21 +205,74 @@ typedef struct {
 
 // helper to return static "mxbikes" C string for GetModID
 static const char* static_modid() { return "mxbikes"; }
+
+// Resolve this DLO rather than the game's executable or working directory.
+#ifdef _WIN32
+#include <windows.h>
+static int plugin_module_path(char* buffer, int capacity) {
+    HMODULE module = NULL;
+    wchar_t filename[32768];
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        (LPCWSTR)&static_modid, &module)) return 0;
+    DWORD length = GetModuleFileNameW(module, filename, 32768);
+    if (!length || length >= 32768) return 0;
+    return WideCharToMultiByte(CP_UTF8, 0, filename, -1, buffer, capacity, NULL, NULL);
+}
+#else
+static int plugin_module_path(char* buffer, int capacity) { return 0; }
+#endif
 */
 import "C"
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 	"unsafe"
 
-	"github.com/MaximusTrue/PitBoardzz/src/config"
-	"github.com/MaximusTrue/PitBoardzz/src/logging"
-	"github.com/MaximusTrue/PitBoardzz/src/plugin"
-	"github.com/MaximusTrue/PitBoardzz/src/ui"
+	"github.com/MaximusTrue/PitBoardz"
+	"github.com/MaximusTrue/PitBoardz/src/audio"
+	"github.com/MaximusTrue/PitBoardz/src/config"
+	"github.com/MaximusTrue/PitBoardz/src/logging"
+	"github.com/MaximusTrue/PitBoardz/src/plugin"
+	"github.com/MaximusTrue/PitBoardz/src/ui"
 )
 
 var pluginState = plugin.NewState(writeLog)
 var loggingStore *logging.Store
+
+func init() {
+	plugin.NativeOverlay = plugin.OverlayBridge{
+		Start: func() bool { return C.pb_overlay_start() != 0 },
+		Stop:  func() { C.pb_overlay_stop() },
+		Visible: func(visible bool) {
+			value := C.int(0)
+			if visible {
+				value = 1
+			}
+			C.pb_overlay_visible(value)
+		},
+		Frame: func(pixels []byte, width, height int) {
+			C.pb_overlay_frame(unsafe.Pointer(&pixels[0]), C.int(width), C.int(height))
+		},
+		Regions: func(regions []plugin.OverlayRegion) {
+			var native [16]C.PBOverlayRect
+			for index, region := range regions {
+				native[index] = C.PBOverlayRect{x: C.int(region.X), y: C.int(region.Y), width: C.int(region.Width), height: C.int(region.Height)}
+			}
+			C.pb_overlay_regions(&native[0], C.int(len(regions)))
+		},
+		Input: func() []plugin.OverlayInput {
+			var events []plugin.OverlayInput
+			var event C.PBOverlayInput
+			for len(events) < 128 && C.pb_overlay_input(&event) != 0 {
+				events = append(events, plugin.OverlayInput{Kind: int(event.kind), X: int(event.x), Y: int(event.y)})
+			}
+			return events
+		},
+		Presented: func() uint64 { return uint64(C.pb_overlay_presented()) },
+	}
+}
 
 // ---------------- C drawing primitives ----------------
 const (
@@ -467,6 +522,7 @@ func Startup(szSavePath *C.char) C.int {
 		savePath = C.GoString(szSavePath)
 	}
 	logFileErr := initializeLogging(savePath)
+	writeLog("Startup: Runtime audio device switching enabled=%t", audio.StartDeviceWatch())
 	store, databaseErr := logging.Open(savePath)
 	if databaseErr != nil {
 		writeLog("Startup: Failed to open logging database: %v", databaseErr)
@@ -475,10 +531,16 @@ func Startup(szSavePath *C.char) C.int {
 		writeLog("Startup: Logging database opened at %s", loggingStore.Path())
 	}
 	ui.Initialize(pluginState, config.NewStore(savePath), writeLog, getDebugConsoleMessages)
-	plugin.WriteUpdateState(savePath, pluginVersion, writeLog)
+	plugin.WriteUpdateState(savePath, pitboardz.Version, writeLog)
+	var modulePath [131072]C.char
+	if C.plugin_module_path(&modulePath[0], C.int(len(modulePath))) != 0 {
+		pluginState.StartOverlay(filepath.Dir(C.GoString(&modulePath[0])), pitboardz.Version)
+	} else {
+		writeLog("Startup: Could not resolve plugin directory for the overlay")
+	}
 	if logFileErr == nil {
 		go func() {
-			updateRelease := plugin.LogLatestVersionComparison(pluginVersion, writeLog)
+			updateRelease := plugin.LogLatestVersionComparison(pitboardz.Version, writeLog)
 			pluginState.SetUpdateRelease(updateRelease)
 		}()
 	}
@@ -487,6 +549,8 @@ func Startup(szSavePath *C.char) C.int {
 
 //export Shutdown
 func Shutdown() {
+	pluginState.StopOverlay()
+	audio.StopDeviceWatch()
 	if loggingStore != nil {
 		if err := loggingStore.Close(); err != nil {
 			writeLog("Shutdown: Failed to close logging database: %v", err)
@@ -515,7 +579,16 @@ func Shutdown() {
 //export EventInit
 func EventInit(p unsafe.Pointer, size C.int) {
 	pluginState.BeginBikeEvent()
+	if p == nil || int(size) < int(unsafe.Sizeof(C.SPluginsBikeEvent_t{})) {
+		return
+	}
 	data := (*C.SPluginsBikeEvent_t)(p)
+	pluginState.SetBikeInfo(plugin.BikeInfo{
+		ID:            strings.SplitN(C.GoStringN(&data.m_szBikeID[0], 100), "\x00", 2)[0],
+		Name:          strings.SplitN(C.GoStringN(&data.m_szBikeName[0], 100), "\x00", 2)[0],
+		NumberOfGears: int(data.m_iNumberOfGears),
+		MaxRPM:        int(data.m_iMaxRPM),
+	})
 	pluginState.BikeMaxRPM = int(data.m_iMaxRPM)
 	pluginState.BikeShiftRPM = int(data.m_iShiftRPM)
 	pluginState.TestBikeEventType = int(data.m_iType)
@@ -933,6 +1006,9 @@ func DrawInit(nSprites *C.int, spriteNames **C.char, nFonts *C.int, fontNames **
 
 //export Draw
 func Draw(state C.int, nQuads *C.int, ppQuads *unsafe.Pointer, nStrings *C.int, ppStrings *unsafe.Pointer) {
+	if result := audio.PollDeviceWatch(); result != 0 {
+		writeLog("Runtime audio device switch: success=%t", result > 0)
+	}
 	ui.Periodic()
 	quadCount = 0
 	strCount = 0
