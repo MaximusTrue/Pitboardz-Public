@@ -1,4 +1,4 @@
-// Package config owns the PitBoardzz INI file lifecycle.
+// Package config owns the PitBoardz INI file lifecycle.
 package config
 
 import (

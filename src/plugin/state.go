@@ -3,6 +3,7 @@ package plugin
 import (
 	"os"
 	"sort"
+	"sync"
 	"sync/atomic"
 )
 
@@ -131,6 +132,9 @@ type State struct {
 	updateRelease atomic.Pointer[UpdateRelease]
 	updateStarted atomic.Bool
 	logger        Logger
+	overlayMutex  sync.Mutex
+	overlay       *overlaySession
+	overlayBike   atomic.Pointer[BikeInfo]
 }
 
 // NewState creates state with the same sentinel defaults expected by the SDK lifecycle.
@@ -182,10 +186,10 @@ func (state *State) StartUpdate() {
 	if release == nil || !state.updateStarted.CompareAndSwap(false, true) {
 		return
 	}
-	state.log("Update: Downloading PitBoardzz %s", release.Version)
+	state.log("Update: Downloading PitBoardz %s", release.Version)
 
 	go func() {
-		if err := DownloadAndLaunchUpdate(release.InstallerURL); err != nil {
+		if err := DownloadAndLaunchUpdate(release.InstallerURL, state.installerOptions()); err != nil {
 			state.updateStarted.Store(false)
 			state.log("Update: Failed to start update: %v", err)
 			return
@@ -214,6 +218,7 @@ func (state *State) EndBikeEvent() {
 }
 
 func (state *State) resetBikeEventState() {
+	state.overlayBike.Store(nil)
 	state.TestBikeEventType = -1
 	state.SessionNumber = -1
 	state.BikeMaxRPM = 0

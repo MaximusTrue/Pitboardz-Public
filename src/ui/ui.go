@@ -1,9 +1,9 @@
-// Package ui renders the PitBoardzz HUD and owns its editable layout.
+// Package ui renders the PitBoardz HUD and owns its editable layout.
 package ui
 
 import (
-	"github.com/MaximusTrue/PitBoardzz/src/config"
-	"github.com/MaximusTrue/PitBoardzz/src/plugin"
+	"github.com/MaximusTrue/PitBoardz/src/config"
+	"github.com/MaximusTrue/PitBoardz/src/plugin"
 )
 
 const (
@@ -35,9 +35,6 @@ var (
 	showLeaderboardBackground = true
 	showSpeedometer           = true
 	showFuelInfo              = true
-	showSuspension            = true
-	showDebugPanel            = false
-	showDebugConsole          = false
 )
 
 // Initialize connects the HUD to plugin state and its runtime services.
@@ -68,15 +65,7 @@ func Draw(renderer Renderer) {
 	if showFuelInfo {
 		drawFuelPanel()
 	}
-	if showSuspension {
-		drawSuspensionPanel()
-	}
-	if showDebugPanel {
-		drawDebugPanel()
-	}
-	if showDebugConsole {
-		drawDebugConsole()
-	}
+	drawDevelopmentFeatures()
 	if showLeaderboard {
 		drawLeaderboardPanel()
 	}

@@ -1,0 +1,29 @@
+{
+  "name": "pitboardz-overlay",
+  "productName": "Pitboardz",
+  "description": "Basic Electron overlay shell for PitBoardz",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/tailwind.css -o ./src/generated/tailwind.css --minify",
+    "watch:css": "tailwindcss -i ./src/tailwind.css -o ./src/generated/tailwind.css --watch",
+    "dev": "bun run build:css && concurrently --kill-others --success first \"bun run watch:css\" \"electron-forge start -- --dev\"",
+    "start": "bun run build:css && electron-forge start",
+    "package": "bun run build:css && electron-forge package",
+    "package:windows": "bun run build:css && electron-forge package --platform=win32 --arch=x64",
+    "make": "bun run build:css && electron-forge make",
+    "check": "bun run build:css && node --check src/main.js && node --check src/plugin-connection.js && node --check src/game-window.js && node --check src/preload.js && node --check src/renderer.js",
+    "test": "node --test test/*.test.js"
+  },
+  "author": "Maximus True",
+  "license": "MIT",
+  "devDependencies": {
+    "@electron-forge/cli": "^7.11.2",
+    "@electron-forge/maker-zip": "^7.11.2",
+    "@electron-forge/plugin-base": "^7.11.2",
+    "@tailwindcss/cli": "^4.3.3",
+    "concurrently": "^10.0.5",
+    "electron": "^44.1.1",
+    "tailwindcss": "^4.3.3"
+  }
+}

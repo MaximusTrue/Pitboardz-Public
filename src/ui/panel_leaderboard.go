@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/MaximusTrue/PitBoardzz/src/plugin"
+	"github.com/MaximusTrue/PitBoardz/src/plugin"
 )
 
 // Leaderboard Coords
@@ -122,7 +122,7 @@ func drawPracticeSessionDetails() {
 func drawTimedPlusLapsSessionDetails() {
 	if activeState.RaceSessionClockMS > 0 {
 		leaderboardLabel(" Time remaining: "+formatClockMs(activeState.RaceSessionClockMS), false, false)
-		activeState.TimeExpired = 0
+		activeState.ResetTimedSessionState()
 	} else {
 		handleTimedPlusLapsExpiry()
 		leaderboardLabel(" Time Expired", false, false)
@@ -134,11 +134,17 @@ func drawTimedPlusLapsSessionDetails() {
 }
 
 func handleTimedPlusLapsExpiry() {
+	// A nonpositive clock is also reported on the gate, before racing starts.
+	if activeState.SessionStateRaceClassification != 16 {
+		return
+	}
 	if activeState.FirstZeroSeen == 0 {
 		activeState.FirstZeroSeen = 1
-		activeState.LapAtZero = activeState.LapIndex
+		// Before the first recorded lap LapIndex is -1, but zero laps have
+		// elapsed. Using -1 would disable the callback's expiry-lap updates.
+		activeState.LapAtZero = max(0, activeState.LapIndex)
 	}
-	if activeState.TimeExpired != 0 || activeState.SessionStateRaceClassification != 16 {
+	if activeState.TimeExpired != 0 {
 		return
 	}
 
@@ -178,7 +184,12 @@ func drawRaceSessionDetails() {
 }
 
 func drawRaceLapsRemaining() {
-	left := activeState.SessionNumLaps - activeState.RaceClassEntryLap
+	// Include the lap still being ridden. The raw classification lap number
+	// alone makes the countdown reach Finished one crossing too early.
+	left := activeState.SessionNumLaps - max(1, activeState.RaceClassEntryLap) + 1
+	if activeState.SessionStateRaceClassification == 512 || activeState.SessionStateRaceClassification == 1024 {
+		left = 0
+	}
 	if left > 0 {
 		leaderboardLabel(" Laps remaining: "+fmt.Sprintf("%d", left), false, false)
 	} else {
@@ -275,7 +286,7 @@ func drawLeaderboardPanel() {
 }
 
 func drawSessionFormat() {
-	leaderboardLabel(" Pitboardz", false, false)
+	leaderboardLabel(" PitBoardz", false, false)
 	if activeState.SessionFormat == "" {
 		leaderboardLabel(" Format: --", false, false)
 	} else {
